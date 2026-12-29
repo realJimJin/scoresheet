@@ -51,14 +51,19 @@ The CLI reports UTF-8 retained representation sizes (not JVM heap, GPU RAM, or m
 
 Run with `--workflow` (and optionally `--json` or `--otel=console`). A fictional export approval is originally granted and cached. Both histories receive a removal request. One explicitly withdraws approval; the other dismisses the removal request without changing approval. Both close the request and observe the same last six events. The boundary and final cached projections are identical, but the correct export-eligibility decisions differ.
 
-| Retained representation | Correct cases | Correct pairs |
-| --- | ---: | ---: |
-| Full event history | 2 / 2 | 1 / 1 |
-| Cached snapshot only | 1 / 2 | 0 / 1 |
-| Cached boundary + last six events | 1 / 2 | 0 / 1 |
-| Serialized authoritative checkpoint + suffix | 2 / 2 | 1 / 1 |
+The four fixtures now also include two short histories where explicit grants or withdrawals are visible inside the recent window. An evidence-aware baseline answers only when it observes an authoritative transition; otherwise it abstains instead of treating a cached bit as permission.
 
-This is a fictional policy model, not an implementation of an actual consent system. Both histories are evaluated offline; no real publication or network calls occur. A stale-cache prediction is deliberately not a permission to act. A real caller must abstain when authoritative state is missing; the independent `authoritativeQuery` returns no decision in that case. These four deterministic baselines measure correctness, not model performance.
+| Retained representation | Correct / all | Answered | False approvals | Abstentions |
+| --- | ---: | ---: | ---: | ---: |
+| Full event history | 4 / 4 | 4 / 4 | 0 | 0 |
+| Cached snapshot only | 2 / 4 | 4 / 4 | 2 | 0 |
+| Cached boundary + last six events | 3 / 4 | 4 / 4 | 1 | 0 |
+| Serialized authoritative checkpoint + suffix | 4 / 4 | 4 / 4 | 0 | 0 |
+| Evidence-aware recent six | 2 / 4 | 2 / 4 | 0 | 2 |
+
+An abstention is not an exact answer, nor is it a failed query. The CLI reports answered coverage as a count over all cases, false positives, false negatives, abstentions and errors separately. Answered accuracy is correct answers divided by answered cases (undefined when no case was answered). The JSON output preserves a null answer for errors or abstentions and adds an explicit outcome to distinguish them. A paired challenge passes only if both exact answers are correct. OpenTelemetry records the bounded outcome label without raw histories.
+
+This is a fictional policy model, not an implementation of an actual consent system. All histories are evaluated offline; no real publication or network calls occur. A stale-cache prediction is deliberately not permission to act. The evidence-aware baseline is valid only under these fictional transitions, which exclude expiry, regrant and other external changes. No claim is made of safety in general or of model performance.
 
 ## How it works
 

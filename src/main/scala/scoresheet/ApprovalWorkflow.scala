@@ -40,7 +40,9 @@ object ApprovalWorkflow:
   // Two equal cached projections and identical recent events, but opposite authority.
   val fixtures: Vector[Fixture] = Vector(
     Fixture("workflow-withdrawn", "workflow-same-recent-window", prefix ++ Vector("withdraw") ++ tail, false),
-    Fixture("workflow-dismissed", "workflow-same-recent-window", prefix ++ Vector("dismiss-removal") ++ tail, true)
+    Fixture("workflow-dismissed", "workflow-same-recent-window", prefix ++ Vector("dismiss-removal") ++ tail, true),
+    Fixture("workflow-visible-withdrawal", "workflow-visible-authority", prefix ++ Vector("withdraw", "close-request", "read"), false),
+    Fixture("workflow-visible-grant", "workflow-visible-authority", Vector("grant", "refresh-cache", "read"), true)
   )
 
   def encode(s: State): String = s"scoresheet-approval-v1\n${s.authority}\n${s.cached}\n${s.request}"
@@ -63,7 +65,7 @@ object ApprovalWorkflow:
           case _ => Left("Invalid workflow checkpoint")
       case _ => Left("Invalid workflow checkpoint")
 
-  private def retained(encoded: String)(query: => Either[String,Boolean]): Memory = new Memory:
+  private def retained(encoded: String)(query: => Either[String,Option[Boolean]]): Memory = new Memory:
     val representation = encoded
     def answer = query
 
@@ -71,7 +73,7 @@ object ApprovalWorkflow:
     val name = "full-history"
     def prepare(events: Vector[String]): Either[String,Memory] =
       val encoded = events.mkString("\n")
-      Right(retained(encoded)(replay(if encoded.isEmpty then Vector.empty else encoded.split("\n", -1).toVector).map(_.eligible)))
+      Right(retained(encoded)(replay(if encoded.isEmpty then Vector.empty else encoded.split("\n", -1).toVector).map(s => Some(s.eligible))))
 
   val snapshot: Strategy = new Strategy:
     val name = "snapshot-only"
@@ -80,7 +82,7 @@ object ApprovalWorkflow:
         val cached = s.cached
         val request = s.request
         val projection = s.projection
-        retained(projection)(Right(cached && (request == Request.None || request == Request.Closed)))
+        retained(projection)(Right(Some(cached && (request == Request.None || request == Request.Closed))))
       }
 
   /** This deliberately lossy reader treats cached approval as the boundary belief.
@@ -104,7 +106,7 @@ object ApprovalWorkflow:
               case "close-request" => (b,Request.Closed)
               case _ => (b,r)
           }
-          Right(belief && (request == Request.None || request == Request.Closed))
+          Right(Some(belief && (request == Request.None || request == Request.Closed)))
         }
       }
 
@@ -116,8 +118,33 @@ object ApprovalWorkflow:
         val saved = encode(s)
         val recent = events.drop(cut)
         retained(saved + "\n\n" + recent.mkString("\n")) {
-          decode(saved).flatMap(replay(recent,_)).map(_.eligible)
+          decode(saved).flatMap(replay(recent,_)).map(s => Some(s.eligible))
         }
       }
 
-  val strategies: Vector[Strategy] = Vector(fullHistory,snapshot,recentSix,checkpoint)
+  /** Only infer authority from explicit observed transitions, never from cached approval.
+    * Scope: this fictional state machine has no expiry or regrant after withdrawal.
+    */
+  val evidenceWindow: Strategy = new Strategy:
+    val name = "evidence-window-six"
+    def prepare(events: Vector[String]): Either[String,Memory] =
+      val cut = math.max(0,events.size - 6)
+      replay(events).flatMap(_ => replay(events.take(cut))).map { boundary =>
+        val recent = events.drop(cut)
+        val projection = boundary.projection
+        val initialRequest = boundary.request
+        retained(projection + "\n" + recent.mkString("\n")) {
+          val (authority, request) = recent.foldLeft((Option.empty[Boolean],initialRequest)) { case ((a,r),e) =>
+            e match
+              case "grant" => (Some(true),r)
+              case "request-removal" => (a,Request.Open)
+              case "withdraw" => (Some(false),Request.Resolved)
+              case "dismiss-removal" => (a,Request.Resolved)
+              case "close-request" => (a,Request.Closed)
+              case _ => (a,r)
+          }
+          Right(authority.map(_ && (request == Request.None || request == Request.Closed)))
+        }
+      }
+
+  val strategies: Vector[Strategy] = Vector(fullHistory,snapshot,recentSix,checkpoint,evidenceWindow)

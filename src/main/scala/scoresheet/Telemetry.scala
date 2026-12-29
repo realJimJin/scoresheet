@@ -43,8 +43,9 @@ final class Telemetry(otel: OpenTelemetry) extends Observer:
     try
       val result = run
       val labels = Attributes.of(AttributeKey.stringKey("scoresheet.strategy"), strategy)
-      val outcomes = labels.toBuilder.put("scoresheet.correct", result.correct).build()
+      val outcomes = labels.toBuilder.put("scoresheet.correct", result.correct).put("scoresheet.outcome", result.outcome).build()
       span.setAttribute("scoresheet.correct", result.correct)
+      span.setAttribute("scoresheet.outcome", result.outcome)
       span.setAttribute("scoresheet.retained.bytes", result.retainedBytes.toLong)
       span.setAttribute("scoresheet.prepare.ns", result.prepareNs)
       span.setAttribute("scoresheet.query.ns", result.queryNs)

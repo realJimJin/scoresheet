@@ -30,6 +30,10 @@ class TelemetryTest extends munit.FunSuite:
       assert(children.forall(s => evaluations.exists(_.getSpanId == s.getParentSpanId)))
       assert(evaluations.forall(_.getAttributes.get(AttributeKey.booleanKey("scoresheet.correct")) != null))
       assert(evaluations.exists(s => !s.getAttributes.get(AttributeKey.booleanKey("scoresheet.correct"))))
+      val outcomes = evaluations.map(_.getAttributes.get(AttributeKey.stringKey("scoresheet.outcome"))).toSet
+      assert(outcomes.contains("abstained"))
+      assert(outcomes.contains("false-positive"))
+      assert(outcomes.contains("correct"))
       assert(exported.forall(s => !s.getAttributes.toString.contains("g1f3") && !s.getAttributes.toString.contains("request-removal")))
       val names = reader.collectAllMetrics().asScala.map(_.getName).toSet
       assert(names.contains("scoresheet.query.duration"))
