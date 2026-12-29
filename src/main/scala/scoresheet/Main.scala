@@ -19,15 +19,16 @@ object Main:
           val results = Benchmark.run(fixtures, strategies, session.observer)
           if args.contains("--json") then
             println(results.map { r =>
-              val a = r.answer.fold(_ => "null", _.toString)
-              s"""{"strategy":"${r.strategy}","fixture":"${r.id}","pair":"${r.pair}","expected":${r.expected},"answer":$a,"correct":${r.correct},"retainedBytes":${r.retainedBytes},"prepareNs":${r.prepareNs},"queryNs":${r.queryNs}}"""
+              val a = r.answer.toOption.flatten.fold("null")(_.toString)
+              s"""{"strategy":"${r.strategy}","fixture":"${r.id}","pair":"${r.pair}","expected":${r.expected},"answer":$a,"correct":${r.correct},"outcome":"${r.outcome}","retainedBytes":${r.retainedBytes},"prepareNs":${r.prepareNs},"queryNs":${r.queryNs}}"""
             }.mkString("[", ",\n", "]"))
           else
             println(s"scoresheet v0.1 — ${if workflow then "approval workflow" else "chess"}: ${fixtures.size} deterministic memory tasks, ${fixtures.map(_.pair).distinct.size} paired challenges")
             for s <- strategies do
               val rows = results.filter(_.strategy == s.name)
               val (passed, total) = Benchmark.pairedCorrect(rows)
-              println(f"${s.name}%-22s correct ${rows.count(_.correct)}/${rows.size} | pairs $passed/$total | retained bytes total ${rows.map(_.retainedBytes).sum}")
+              val summary = Benchmark.summarize(rows)
+              println(f"${s.name}%-22s correct ${summary.correct}/${summary.total} | pairs $passed/$total | answered ${summary.answered}/${summary.total} | abstained ${summary.abstained} | FP ${summary.falsePositive} | FN ${summary.falseNegative} | errors ${summary.errors} | retained bytes total ${rows.map(_.retainedBytes).sum}")
             if workflow then println("Synthetic decisions only; no real publication or authorization. Missing authoritative state must produce abstention.")
             println("Timings are exploratory; bytes measure the UTF-8 representation, not heap or GPU RAM.")
           if results.exists(_.answer.isLeft) then sys.exit(1)

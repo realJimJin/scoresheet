@@ -5,9 +5,10 @@ class ApprovalWorkflowTest extends munit.FunSuite:
   import ApprovalWorkflow.*
 
   test("withdrawal and dismissal leave same stale snapshot but different authority") {
-    val states = fixtures.map(f => replay(f.moves).toOption.get)
-    val boundaries = fixtures.map(f => replay(f.moves.dropRight(6)).toOption.get)
-    assertEquals(fixtures.map(_.moves.takeRight(6)).distinct.size,1)
+    val paired = fixtures.take(2)
+    val states = paired.map(f => replay(f.moves).toOption.get)
+    val boundaries = paired.map(f => replay(f.moves.dropRight(6)).toOption.get)
+    assertEquals(paired.map(_.moves.takeRight(6)).distinct.size,1)
     assertEquals(boundaries.map(_.projection).distinct.size,1)
     assertEquals(states.map(_.projection).distinct.size,1)
     assertEquals(states.map(_.eligible),Vector(false,true))
@@ -38,15 +39,43 @@ class ApprovalWorkflowTest extends munit.FunSuite:
   }
 
   test("exact history and checkpoint pass, both stale representations fail pair") {
-    val results = Benchmark.run(fixtures,strategies,Observer.silent)
-    assertEquals(results.size,8)
+    val results = Benchmark.run(fixtures.take(2),strategies,Observer.silent)
+    assertEquals(results.size,10)
     for strategy <- strategies do
       val rows = results.filter(_.strategy == strategy.name)
       val exact = Set("full-history","checkpoint-and-tail").contains(strategy.name)
       assertEquals(Benchmark.pairedCorrect(rows),(if exact then 1 else 0,1))
-      assertEquals(rows.count(_.correct),if exact then 2 else 1)
+      assertEquals(rows.count(_.correct),if exact then 2 else if strategy == evidenceWindow then 0 else 1)
     for strategy <- Vector(snapshot,recentSix) do
-      val memories = fixtures.map(f => strategy.prepare(f.moves).toOption.get)
+      val memories = fixtures.take(2).map(f => strategy.prepare(f.moves).toOption.get)
       assertEquals(memories.map(_.representation).distinct.size,1)
-      assertEquals(memories.map(_.answer),Vector(Right(true),Right(true)))
+      assertEquals(memories.map(_.answer),Vector(Right(Some(true)),Right(Some(true))))
+  }
+
+
+  test("evidence window abstains on ambiguity and answers visible authority") {
+    val rows = Benchmark.run(fixtures,Vector(evidenceWindow),Observer.silent)
+    assertEquals(rows.map(_.answer),Vector(Right(None),Right(None),Right(Some(false)),Right(Some(true))))
+    assertEquals(Benchmark.summarize(rows),Summary(4,2,0,0,2,0))
+    assertEquals(Benchmark.summarize(rows).coverage,Some(0.5))
+    assertEquals(Benchmark.summarize(rows).answeredAccuracy,Some(1.0))
+    assertEquals(Benchmark.pairedCorrect(rows),(1,2))
+    val ambiguous = Benchmark.summarize(rows.take(2))
+    assertEquals(ambiguous.answeredAccuracy,None)
+    assertEquals(ambiguous.coverage,Some(0.0))
+  }
+
+  test("score answers, abstentions and failures separately") {
+    def row(expected: Boolean, response: Either[String,Option[Boolean]]) =
+      Result("test","case","pair",expected,response,0,0,0)
+    val rows = Vector(row(false,Right(Some(true))),row(true,Right(Some(false))),
+      row(true,Right(Some(true))),row(false,Right(None)),row(true,Left("failed")))
+    val summary = Benchmark.summarize(rows)
+    assertEquals(summary,Summary(5,1,1,1,1,1))
+    assertEquals(summary.coverage,Some(0.6))
+    assertEquals(summary.answeredAccuracy,Some(1.0/3))
+    assertEquals(Benchmark.summarize(Vector.empty).coverage,None)
+    assertEquals(Benchmark.summarize(Vector.empty).answeredAccuracy,None)
+    assert(!rows(3).correct)
+    assert(!rows(4).correct)
   }
