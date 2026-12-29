@@ -1,0 +1,30 @@
+// SPDX-License-Identifier: AGPL-3.0-or-later
+package scoresheet
+
+object Main:
+  def main(args: Array[String]): Unit =
+    val valid = args.forall(a => a == "--json" || a.startsWith("--otel=") || a.startsWith("--endpoint="))
+    if !valid then
+      System.err.println("Usage: scala run . -- --json --otel=off|console|otlp [--endpoint=http://localhost:4318]")
+      sys.exit(2)
+    val mode = args.find(_.startsWith("--otel=")).map(_.stripPrefix("--otel=")).getOrElse("off")
+    val endpoint = args.find(_.startsWith("--endpoint=")).map(_.stripPrefix("--endpoint="))
+    Telemetry.open(mode, endpoint) match
+      case Left(error) => System.err.println(error); sys.exit(2)
+      case Right(session) =>
+        try
+          val results = Benchmark.run(Fixtures.all, Strategy.all, session.observer)
+          if args.contains("--json") then
+            println(results.map { r =>
+              val a = r.answer.fold(_ => "null", _.toString)
+              s"""{"strategy":"${r.strategy}","fixture":"${r.id}","pair":"${r.pair}","expected":${r.expected},"answer":$a,"correct":${r.correct},"retainedBytes":${r.retainedBytes},"prepareNs":${r.prepareNs},"queryNs":${r.queryNs}}"""
+            }.mkString("[", ",\n", "]"))
+          else
+            println("scoresheet v0.1 — four deterministic memory tasks, two paired challenges")
+            for s <- Strategy.all do
+              val rows = results.filter(_.strategy == s.name)
+              val (passed, total) = Benchmark.pairedCorrect(rows)
+              println(f"${s.name}%-22s correct ${rows.count(_.correct)}/${rows.size} | pairs $passed/$total | retained bytes total ${rows.map(_.retainedBytes).sum}")
+            println("Timings are exploratory; bytes measure the UTF-8 representation, not heap or GPU RAM.")
+          if results.exists(_.answer.isLeft) then sys.exit(1)
+        finally session.close()

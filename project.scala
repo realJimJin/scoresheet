@@ -1,0 +1,7 @@
+//> using scala "3.7.3"
+//> using jvm "21"
+//> using dep "io.opentelemetry:opentelemetry-sdk:1.51.0"
+//> using dep "io.opentelemetry:opentelemetry-exporter-logging:1.51.0"
+//> using dep "io.opentelemetry:opentelemetry-exporter-otlp:1.51.0"
+//> using test.dep "org.scalameta::munit:1.1.1"
+//> using test.dep "io.opentelemetry:opentelemetry-sdk-testing:1.51.0"

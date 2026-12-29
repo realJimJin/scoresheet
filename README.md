@@ -1,0 +1,61 @@
+# Scoresheet
+
+Measure whether a memory system remembers the right thing, not just how much it remembers.
+
+[The essay that started this project](https://realjimjin.com/writing/your-ai-has-amnesia) is the canonical description; this repository is the experiment.
+
+Two chess games can finish on exactly the same board, with identical full FENs. In one, threefold repetition can be claimed; in the other, it cannot. The missing information is history. Similar failures matter in agent workflows: an approval that was revoked, an invoice that has already been paid, or a reservation that has expired.
+
+Scoresheet is an independent, open Scala 3 benchmark. It is intentionally small: a legal-move oracle, synthetic fixtures, pluggable memory strategies, exact answers and optional OpenTelemetry. No API keys, Lichess calls, accounts or model service are required.
+
+## Run it
+
+Install [Scala CLI](https://scala-cli.virtuslab.org/install/) 1.9.1 and Java 21, then:
+
+```sh
+git clone https://github.com/realJimJin/scoresheet.git
+cd scoresheet
+scala test . --jvm system --server=false
+scala run . --jvm system --server=false
+scala run . --jvm system --server=false -- --json
+scala run . --jvm system --server=false -- --otel=console
+```
+
+If your executable is named `scala-cli`, substitute that for `scala`. With an explicitly trusted OpenTelemetry HTTP collector, e.g. a local collector:
+
+```sh
+scala run . --jvm system --server=false -- --otel=otlp --endpoint=http://localhost:4318
+```
+
+Telemetry is **off by default**. The console exporter writes spans and metrics locally. OTLP is opt-in, sends only benchmark attributes and measurement values to the specified collector, and never uploads raw histories or prompts. This repo does not provide an authoritative event store.
+
+## The first result
+
+| Retained representation | Correct cases | Correct pairs |
+| --- | ---: | ---: |
+| Full UCI history | 4 / 4 | 2 / 2 |
+| Snapshot only (FEN) | 2 / 4 | 0 / 2 |
+| Checkpoint with repetition counts and remaining moves | 4 / 4 | 2 / 2 |
+
+A pair counts as correct only when both answers are correct. The first pair is the two games in the essay; the second tests the right to claim repetition *by the intended next move*.
+
+These are small deliberately constructed tests, not a claim of general model intelligence or a performance breakthrough. The baseline receives the legal move history while preparing its snapshot and deliberately discards the information it cannot encode. This makes the information loss explicit. The checkpoint retains its exact repetition metadata and the suffix.
+
+The CLI reports UTF-8 retained representation sizes (not JVM heap, GPU RAM, or model tokens), preparation time and query time. The benchmark does not yet call an LLM. Timings from tiny local runs are not comparative performance research; retain the results as descriptive measurements only.
+
+## How it works
+
+- `Chess.scala`: pure immutable orthodox move replay and repetition identity. Includes castling, promotion, and legal en passant. The scope is rule-valid move histories from the normal start, not a tournament arbiter, variant engine, or production chess server.
+- `Fixtures.scala`: two paired, hand-checked repetition challenges.
+- `Benchmark.scala`: memory strategy adapters, query results, measurement boundaries and paired scoring.
+- `Telemetry.scala`: separate OpenTelemetry SDK adapter, counters, histograms and spans. Custom `scoresheet.*` names are project-specific, not OTel semantic conventions.
+- `fixtures/reference.tsv`: synthetic differential oracle corpus generated with python-chess 1.11.2, seed 20261229. Contains no player or personal data.
+- `tools/generate_reference.py`: optional reproducible reference generator. Install `chess==1.11.2` separately only when regenerating fixtures.
+
+The exact state in chess is richer than piece placement; even full FEN does not encode prior repetition counts. The oracle implements claim-now and claim-by-next-move and stops further history replay at automatic fivefold/75-move thresholds. Dead-position adjudication, resignations, time controls, draw offers, and alternative start positions are out of scope.
+
+## Contribute
+
+Start with [CONTRIBUTING.md](CONTRIBUTING.md) and the [roadmap](ROADMAP.md). Small reproducible fixes and new independent fixtures are particularly welcome. The project is inspired by [Lichess](https://lichess.org/source): a small useful core first, simple local development, source available to everyone, and contributions that make the software better. Not affiliated with or endorsed by Lichess; no Lichess services are used.
+
+AGPL-3.0-or-later. See [LICENSE](LICENSE). Dependencies retain their own licenses.

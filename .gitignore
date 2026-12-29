@@ -1,0 +1,8 @@
+.scala-build/
+.bsp/
+.metals/
+.cache/
+target/
+.DS_Store
+*.log
+.env
