@@ -37,11 +37,10 @@ object Strategy:
       val cut = moves.size / 2
       History.replay(moves.take(cut)).map { saved =>
         val tail = moves.drop(cut)
+        val encoded = Checkpoint.encode(saved)
         new Memory:
-          val representation = saved.position.fen + "\n" +
-            saved.counts.toVector.sortBy(_._1).map((key, n) => s"$key\t$n").mkString("\n") +
-            "\n\n" + tail.mkString(" ")
-          def answer = tail.foldLeft[Either[String, History]](Right(saved))((h, m) => h.flatMap(_.push(m))).map(_.canClaimThreefold)
+          val representation = encoded + "\n\n" + tail.mkString(" ")
+          def answer = Checkpoint.answer(encoded, tail)
       }
 
   /** Keep only a boundary position and the last six plies; discard earlier counts. */
