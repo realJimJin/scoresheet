@@ -42,7 +42,7 @@ A pair counts as correct only when both answers are correct. The first pair is t
 
 This is a controlled counterexample to that specific six-ply representation. It does not claim every finite-window or memory-compression approach fails on all tasks.
 
-These are small deliberately constructed tests, not a claim of general model intelligence or a performance breakthrough. The baseline receives the legal move history while preparing its snapshot and deliberately discards the information it cannot encode. This makes the information loss explicit. The checkpoint retains its exact repetition metadata and the suffix.
+These are small deliberately constructed tests, not a claim of general model intelligence or a performance breakthrough. The baseline receives the legal move history while preparing its snapshot and deliberately discards the information it cannot encode. This makes the information loss explicit. The checkpoint retains its exact repetition metadata and the suffix. Its versioned UTF-8 format is decoded before answering; the original prefix is not retained by the answer path. Structural validation rejects malformed data but cannot authenticate history.
 
 The CLI reports UTF-8 retained representation sizes (not JVM heap, GPU RAM, or model tokens), preparation time and query time. The benchmark does not yet call an LLM. Timings from tiny local runs are not comparative performance research; retain the results as descriptive measurements only.
 
@@ -50,6 +50,7 @@ The CLI reports UTF-8 retained representation sizes (not JVM heap, GPU RAM, or m
 
 - `Chess.scala`: pure immutable orthodox move replay and repetition identity. Includes castling, promotion, and legal en passant. The scope is rule-valid move histories from the normal start, not a tournament arbiter, variant engine, or production chess server.
 - `Fixtures.scala`: three paired, independently checked repetition challenges.
+- `Checkpoint.scala`: deterministic versioned checkpoint encoding, bounded structural validation and restore.
 - `Benchmark.scala`: memory strategy adapters, query results, measurement boundaries and paired scoring.
 - `Telemetry.scala`: separate OpenTelemetry SDK adapter, counters, histograms and spans. Custom `scoresheet.*` names are project-specific, not OTel semantic conventions.
 - `fixtures/reference.tsv`: synthetic differential oracle corpus generated with python-chess 1.11.2, seed 20261229. Includes 48 seeded positions and two targeted rolling-window cases. Contains no player or personal data.
