@@ -9,7 +9,7 @@ This is a research project, not a finished model product. The initial benchmark 
 3. **Replay a serialized checkpoint.** Implemented: versioned deterministic encoding, structural validation, reload and replay. Next: separately test durable storage, integrity/authentication and recovery from interrupted writes.
 4. **Extend bounded-memory strategies.** The six-ply rolling-window baseline discards prefix repetition counts. Compare other window sizes, task-specific summaries and explicit abstentions. The benchmark now distinguishes abstentions, incorrect answers and query failures.
 5. **Build the first model adapter.** Explicitly configured and optional, with token counting and independent scoring. Compare identical question/model/budget and seeded cases against deterministic baselines. Avoid raw prompt tracing by default.
-6. **Generalize the environment.** First fictional approval workflow implemented: revoked vs dismissed removal, identical stale cache and recent suffix. Implemented explicit abstention scoring with visible/hidden authority cases. Next: varied expiry and retry cases, independently generated corpora, and model adapters.
+6. **Generalize the environment.** First fictional approval workflow implemented: revoked vs dismissed removal, identical stale cache and recent suffix. Implemented explicit abstention scoring with visible/hidden authority cases. Implemented a controlled 128-case padding/cache sweep across five window sizes. Next: varied expiry and retry cases, independently generated real-task corpora, and model adapters.
 
 ## Design principles
 
