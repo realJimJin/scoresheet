@@ -88,63 +88,72 @@ object ApprovalWorkflow:
   /** This deliberately lossy reader treats cached approval as the boundary belief.
     * It can see explicit recent changes, but cannot see the discarded earlier decision.
     */
-  val recentSix: Strategy = new Strategy:
-    val name = "recent-six"
-    def prepare(events: Vector[String]): Either[String,Memory] =
-      val cut = math.max(0,events.size - 6)
-      replay(events.take(cut)).map { s =>
-        val cached = s.cached
-        val initialRequest = s.request
-        val recent = events.drop(cut)
-        retained(s.projection + "\n" + recent.mkString("\n")) {
-          val (belief, request) = recent.foldLeft((cached,initialRequest)) { case ((b,r),e) =>
-            e match
-              case "grant" => (true,r)
-              case "request-removal" => (b,Request.Open)
-              case "withdraw" => (false,Request.Resolved)
-              case "dismiss-removal" => (b,Request.Resolved)
-              case "close-request" => (b,Request.Closed)
-              case _ => (b,r)
+  val recentSix: Strategy = recentWindow(6, "recent-six")
+  def recentWindow(window: Int, label: String): Strategy =
+    require(window >= 1 && window <= 64, "Window must be between 1 and 64")
+    new Strategy:
+      val name = label
+      def prepare(events: Vector[String]): Either[String,Memory] =
+        val cut = math.max(0,events.size - window)
+        replay(events.take(cut)).map { s =>
+          val cached = s.cached
+          val initialRequest = s.request
+          val recent = events.drop(cut)
+          retained(s.projection + "\n" + recent.mkString("\n")) {
+            val (belief, request) = recent.foldLeft((cached,initialRequest)) { case ((b,r),e) =>
+              e match
+                case "grant" => (true,r)
+                case "request-removal" => (b,Request.Open)
+                case "withdraw" => (false,Request.Resolved)
+                case "dismiss-removal" => (b,Request.Resolved)
+                case "close-request" => (b,Request.Closed)
+                case _ => (b,r)
+            }
+            Right(Some(belief && (request == Request.None || request == Request.Closed)))
           }
-          Right(Some(belief && (request == Request.None || request == Request.Closed)))
         }
-      }
 
-  val checkpoint: Strategy = new Strategy:
-    val name = "checkpoint-and-tail"
-    def prepare(events: Vector[String]): Either[String,Memory] =
-      val cut = math.max(0,events.size - 6)
-      replay(events.take(cut)).map { s =>
-        val saved = encode(s)
-        val recent = events.drop(cut)
-        retained(saved + "\n\n" + recent.mkString("\n")) {
-          decode(saved).flatMap(replay(recent,_)).map(s => Some(s.eligible))
+  val checkpoint: Strategy = checkpointWindow(6, "checkpoint-and-tail")
+  def checkpointWindow(window: Int, label: String): Strategy =
+    require(window >= 1 && window <= 64, "Window must be between 1 and 64")
+    new Strategy:
+      val name = label
+      def prepare(events: Vector[String]): Either[String,Memory] =
+        val cut = math.max(0,events.size - window)
+        replay(events.take(cut)).map { s =>
+          val saved = encode(s)
+          val recent = events.drop(cut)
+          retained(saved + "\n\n" + recent.mkString("\n")) {
+            decode(saved).flatMap(replay(recent,_)).map(s => Some(s.eligible))
+          }
         }
-      }
 
   /** Only infer authority from explicit observed transitions, never from cached approval.
     * Scope: this fictional state machine has no expiry or regrant after withdrawal.
     */
-  val evidenceWindow: Strategy = new Strategy:
-    val name = "evidence-window-six"
-    def prepare(events: Vector[String]): Either[String,Memory] =
-      val cut = math.max(0,events.size - 6)
-      replay(events).flatMap(_ => replay(events.take(cut))).map { boundary =>
-        val recent = events.drop(cut)
-        val projection = boundary.projection
-        val initialRequest = boundary.request
-        retained(projection + "\n" + recent.mkString("\n")) {
-          val (authority, request) = recent.foldLeft((Option.empty[Boolean],initialRequest)) { case ((a,r),e) =>
-            e match
-              case "grant" => (Some(true),r)
-              case "request-removal" => (a,Request.Open)
-              case "withdraw" => (Some(false),Request.Resolved)
-              case "dismiss-removal" => (a,Request.Resolved)
-              case "close-request" => (a,Request.Closed)
-              case _ => (a,r)
+  val evidenceWindow: Strategy = observedWindow(6, "evidence-window-six")
+  def observedWindow(window: Int, label: String): Strategy =
+    require(window >= 1 && window <= 64, "Window must be between 1 and 64")
+    new Strategy:
+      val name = label
+      def prepare(events: Vector[String]): Either[String,Memory] =
+        val cut = math.max(0,events.size - window)
+        replay(events).flatMap(_ => replay(events.take(cut))).map { boundary =>
+          val recent = events.drop(cut)
+          val projection = boundary.projection
+          val initialRequest = boundary.request
+          retained(projection + "\n" + recent.mkString("\n")) {
+            val (authority, request) = recent.foldLeft((Option.empty[Boolean],initialRequest)) { case ((a,r),e) =>
+              e match
+                case "grant" => (Some(true),r)
+                case "request-removal" => (a,Request.Open)
+                case "withdraw" => (Some(false),Request.Resolved)
+                case "dismiss-removal" => (a,Request.Resolved)
+                case "close-request" => (a,Request.Closed)
+                case _ => (a,r)
+            }
+            Right(authority.map(_ && (request == Request.None || request == Request.Closed)))
           }
-          Right(authority.map(_ && (request == Request.None || request == Request.Closed)))
         }
-      }
 
   val strategies: Vector[Strategy] = Vector(fullHistory,snapshot,recentSix,checkpoint,evidenceWindow)

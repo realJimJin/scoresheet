@@ -22,3 +22,6 @@ jobs:
 
       - name: Run synthetic approval workflow
         run: java -jar /tmp/scala-cli.jar run . --jvm system --server=false -- --workflow
+
+      - name: Run controlled memory-window sweep
+        run: java -jar /tmp/scala-cli.jar run . --jvm system --server=false -- --sweep
