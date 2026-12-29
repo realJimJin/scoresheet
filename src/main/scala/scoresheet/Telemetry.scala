@@ -13,7 +13,7 @@ import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter
 import io.opentelemetry.exporter.otlp.http.metrics.OtlpHttpMetricExporter
 import java.time.Duration
 
-/** Observe measurements, never persist or export raw chess histories. */
+/** Observe measurements, never persist or export raw event histories. */
 final class Telemetry(otel: OpenTelemetry) extends Observer:
   private val tracer = otel.getTracer("scoresheet", "0.1.0")
   private val meter = otel.getMeter("scoresheet")

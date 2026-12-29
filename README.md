@@ -19,6 +19,7 @@ scala test . --jvm system --server=false
 scala run . --jvm system --server=false
 scala run . --jvm system --server=false -- --json
 scala run . --jvm system --server=false -- --otel=console
+scala run . --jvm system --server=false -- --workflow
 ```
 
 If your executable is named `scala-cli`, substitute that for `scala`. With an explicitly trusted OpenTelemetry HTTP collector, e.g. a local collector:
@@ -46,10 +47,24 @@ These are small deliberately constructed tests, not a claim of general model int
 
 The CLI reports UTF-8 retained representation sizes (not JVM heap, GPU RAM, or model tokens), preparation time and query time. The benchmark does not yet call an LLM. Timings from tiny local runs are not comparative performance research; retain the results as descriptive measurements only.
 
+## A non-chess benchmark: revoked approval
+
+Run with `--workflow` (and optionally `--json` or `--otel=console`). A fictional export approval is originally granted and cached. Both histories receive a removal request. One explicitly withdraws approval; the other dismisses the removal request without changing approval. Both close the request and observe the same last six events. The boundary and final cached projections are identical, but the correct export-eligibility decisions differ.
+
+| Retained representation | Correct cases | Correct pairs |
+| --- | ---: | ---: |
+| Full event history | 2 / 2 | 1 / 1 |
+| Cached snapshot only | 1 / 2 | 0 / 1 |
+| Cached boundary + last six events | 1 / 2 | 0 / 1 |
+| Serialized authoritative checkpoint + suffix | 2 / 2 | 1 / 1 |
+
+This is a fictional policy model, not an implementation of an actual consent system. Both histories are evaluated offline; no real publication or network calls occur. A stale-cache prediction is deliberately not a permission to act. A real caller must abstain when authoritative state is missing; the independent `authoritativeQuery` returns no decision in that case. These four deterministic baselines measure correctness, not model performance.
+
 ## How it works
 
 - `Chess.scala`: pure immutable orthodox move replay and repetition identity. Includes castling, promotion, and legal en passant. The scope is rule-valid move histories from the normal start, not a tournament arbiter, variant engine, or production chess server.
 - `Fixtures.scala`: three paired, independently checked repetition challenges.
+- `ApprovalWorkflow.scala`: fictional approval-revocation replay and paired memory test.
 - `Checkpoint.scala`: deterministic versioned checkpoint encoding, bounded structural validation and restore.
 - `Benchmark.scala`: memory strategy adapters, query results, measurement boundaries and paired scoring.
 - `Telemetry.scala`: separate OpenTelemetry SDK adapter, counters, histograms and spans. Custom `scoresheet.*` names are project-specific, not OTel semantic conventions.

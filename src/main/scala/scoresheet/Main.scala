@@ -3,9 +3,9 @@ package scoresheet
 
 object Main:
   def main(args: Array[String]): Unit =
-    val valid = args.forall(a => a == "--json" || a.startsWith("--otel=") || a.startsWith("--endpoint="))
+    val valid = args.forall(a => a == "--json" || a == "--workflow" || a.startsWith("--otel=") || a.startsWith("--endpoint="))
     if !valid then
-      System.err.println("Usage: scala run . -- --json --otel=off|console|otlp [--endpoint=http://localhost:4318]")
+      System.err.println("Usage: scala run . -- [--workflow] --json --otel=off|console|otlp [--endpoint=http://localhost:4318]")
       sys.exit(2)
     val mode = args.find(_.startsWith("--otel=")).map(_.stripPrefix("--otel=")).getOrElse("off")
     val endpoint = args.find(_.startsWith("--endpoint=")).map(_.stripPrefix("--endpoint="))
@@ -13,18 +13,22 @@ object Main:
       case Left(error) => System.err.println(error); sys.exit(2)
       case Right(session) =>
         try
-          val results = Benchmark.run(Fixtures.all, Strategy.all, session.observer)
+          val workflow = args.contains("--workflow")
+          val fixtures = if workflow then ApprovalWorkflow.fixtures else Fixtures.all
+          val strategies = if workflow then ApprovalWorkflow.strategies else Strategy.all
+          val results = Benchmark.run(fixtures, strategies, session.observer)
           if args.contains("--json") then
             println(results.map { r =>
               val a = r.answer.fold(_ => "null", _.toString)
               s"""{"strategy":"${r.strategy}","fixture":"${r.id}","pair":"${r.pair}","expected":${r.expected},"answer":$a,"correct":${r.correct},"retainedBytes":${r.retainedBytes},"prepareNs":${r.prepareNs},"queryNs":${r.queryNs}}"""
             }.mkString("[", ",\n", "]"))
           else
-            println(s"scoresheet v0.1 — ${Fixtures.all.size} deterministic memory tasks, ${Fixtures.all.map(_.pair).distinct.size} paired challenges")
-            for s <- Strategy.all do
+            println(s"scoresheet v0.1 — ${if workflow then "approval workflow" else "chess"}: ${fixtures.size} deterministic memory tasks, ${fixtures.map(_.pair).distinct.size} paired challenges")
+            for s <- strategies do
               val rows = results.filter(_.strategy == s.name)
               val (passed, total) = Benchmark.pairedCorrect(rows)
               println(f"${s.name}%-22s correct ${rows.count(_.correct)}/${rows.size} | pairs $passed/$total | retained bytes total ${rows.map(_.retainedBytes).sum}")
+            if workflow then println("Synthetic decisions only; no real publication or authorization. Missing authoritative state must produce abstention.")
             println("Timings are exploratory; bytes measure the UTF-8 representation, not heap or GPU RAM.")
           if results.exists(_.answer.isLeft) then sys.exit(1)
         finally session.close()

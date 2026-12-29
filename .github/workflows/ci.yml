@@ -19,3 +19,6 @@ jobs:
         run: java -jar /tmp/scala-cli.jar test . --jvm system --server=false
       - name: Run benchmark
         run: java -jar /tmp/scala-cli.jar run . --jvm system --server=false
+
+      - name: Run synthetic approval workflow
+        run: java -jar /tmp/scala-cli.jar run . --jvm system --server=false -- --workflow
