@@ -9,7 +9,7 @@ This is a research project, not a finished model product. The initial benchmark 
 3. **Replay a serialized checkpoint.** Implemented: versioned deterministic encoding, structural validation, reload and replay. Next: separately test durable storage, integrity/authentication and recovery from interrupted writes.
 4. **Extend bounded-memory strategies.** The six-ply rolling-window baseline discards prefix repetition counts. Compare other window sizes, task-specific summaries and explicit abstentions.
 5. **Build the first model adapter.** Explicitly configured and optional, with token counting and independent scoring. Compare identical question/model/budget and seeded cases against deterministic baselines. Avoid raw prompt tracing by default.
-6. **Generalize the environment.** Model a small inventory workflow with reservations, revocations and retries. Establish an independent state validator, then compare memory strategies across chess and inventory.
+6. **Generalize the environment.** First fictional approval workflow implemented: revoked vs dismissed removal, identical stale cache and recent suffix. Next: varied expiry and retry cases, independent corpus generation, and explicit abstention scoring for unavailable authority.
 
 ## Design principles
 
