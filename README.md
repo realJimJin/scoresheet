@@ -29,15 +29,18 @@ scala run . --jvm system --server=false -- --otel=otlp --endpoint=http://localho
 
 Telemetry is **off by default**. The console exporter writes spans and metrics locally. OTLP is opt-in, sends only benchmark attributes and measurement values to the specified collector, and never uploads raw histories or prompts. This repo does not provide an authoritative event store.
 
-## The first result
+## Benchmark result
 
 | Retained representation | Correct cases | Correct pairs |
 | --- | ---: | ---: |
-| Full UCI history | 4 / 4 | 2 / 2 |
-| Snapshot only (FEN) | 2 / 4 | 0 / 2 |
-| Checkpoint with repetition counts and remaining moves | 4 / 4 | 2 / 2 |
+| Full UCI history | 6 / 6 | 3 / 3 |
+| Snapshot only (FEN) | 3 / 6 | 0 / 3 |
+| Boundary FEN + last six plies | 3 / 6 | 0 / 3 |
+| Checkpoint with repetition counts and remaining moves | 6 / 6 | 3 / 3 |
 
-A pair counts as correct only when both answers are correct. The first pair is the two games in the essay; the second tests the right to claim repetition *by the intended next move*.
+A pair counts as correct only when both answers are correct. The first pair is the two games in the essay; the second tests the right to claim repetition *by the intended next move*. The third has identical full FENs, identical full FENs at the six-ply window boundary, and identical six recent moves. Only the earlier history differs: the final repetition identity occurs at plies 2, 6 and 14 in one history, and plies 2 and 14 in the other. The rolling-window baseline starts from the boundary position with a count of one and replays the identical tail; discarded earlier counts cannot affect its answer.
+
+This is a controlled counterexample to that specific six-ply representation. It does not claim every finite-window or memory-compression approach fails on all tasks.
 
 These are small deliberately constructed tests, not a claim of general model intelligence or a performance breakthrough. The baseline receives the legal move history while preparing its snapshot and deliberately discards the information it cannot encode. This makes the information loss explicit. The checkpoint retains its exact repetition metadata and the suffix.
 
@@ -46,10 +49,10 @@ The CLI reports UTF-8 retained representation sizes (not JVM heap, GPU RAM, or m
 ## How it works
 
 - `Chess.scala`: pure immutable orthodox move replay and repetition identity. Includes castling, promotion, and legal en passant. The scope is rule-valid move histories from the normal start, not a tournament arbiter, variant engine, or production chess server.
-- `Fixtures.scala`: two paired, hand-checked repetition challenges.
+- `Fixtures.scala`: three paired, independently checked repetition challenges.
 - `Benchmark.scala`: memory strategy adapters, query results, measurement boundaries and paired scoring.
 - `Telemetry.scala`: separate OpenTelemetry SDK adapter, counters, histograms and spans. Custom `scoresheet.*` names are project-specific, not OTel semantic conventions.
-- `fixtures/reference.tsv`: synthetic differential oracle corpus generated with python-chess 1.11.2, seed 20261229. Contains no player or personal data.
+- `fixtures/reference.tsv`: synthetic differential oracle corpus generated with python-chess 1.11.2, seed 20261229. Includes 48 seeded positions and two targeted rolling-window cases. Contains no player or personal data.
 - `tools/generate_reference.py`: optional reproducible reference generator. Install `chess==1.11.2` separately only when regenerating fixtures.
 
 The exact state in chess is richer than piece placement; even full FEN does not encode prior repetition counts. The oracle implements claim-now and claim-by-next-move and stops further history replay at automatic fivefold/75-move thresholds. Dead-position adjudication, resignations, time controls, draw offers, and alternative start positions are out of scope.

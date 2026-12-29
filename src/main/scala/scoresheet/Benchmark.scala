@@ -44,7 +44,22 @@ object Strategy:
           def answer = tail.foldLeft[Either[String, History]](Right(saved))((h, m) => h.flatMap(_.push(m))).map(_.canClaimThreefold)
       }
 
-  val all: Vector[Strategy] = Vector(fullHistory, snapshot, checkpoint)
+  /** Keep only a boundary position and the last six plies; discard earlier counts. */
+  val recentSix: Strategy = new Strategy:
+    val name = "recent-six"
+    def prepare(moves: Vector[String]): Either[String, Memory] =
+      val cut = math.max(0, moves.size - 6)
+      History.replay(moves.take(cut)).map { prefix =>
+        val boundary = prefix.position
+        val tail = moves.drop(cut)
+        new Memory:
+          val representation = boundary.fen + "\n" + tail.mkString(" ")
+          def answer =
+            val start = History(boundary, Map(boundary.key -> 1))
+            tail.foldLeft[Either[String, History]](Right(start))((h,m) => h.flatMap(_.push(m))).map(_.canClaimThreefold)
+      }
+
+  val all: Vector[Strategy] = Vector(fullHistory, snapshot, recentSix, checkpoint)
 
 final case class Result(strategy: String, id: String, pair: String, expected: Boolean,
     answer: Either[String, Boolean], retainedBytes: Int, prepareNs: Long, queryNs: Long):

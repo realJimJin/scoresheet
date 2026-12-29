@@ -28,6 +28,20 @@ class ChessTest extends munit.FunSuite:
     }
   }
 
+  test("same full FEN and six-ply window hide earlier repetition") {
+    val fs = Fixtures.all.filter(_.pair == "same-recent-window")
+    assertEquals(fs.size, 2)
+    assertEquals(fs.map(_.moves.takeRight(6)).distinct.size, 1)
+    val boundaries = fs.map(f => History.replay(f.moves.dropRight(6)).toOption.get)
+    assertEquals(boundaries.map(_.position.fen).distinct.size, 1)
+    val states = fs.map(f => History.replay(f.moves).toOption.get)
+    assertEquals(states.map(h => h.counts(h.position.key)), Vector(3,2))
+    val retained = fs.map(f => Strategy.recentSix.prepare(f.moves).toOption.get)
+    assertEquals(retained.map(_.representation).distinct.size, 1)
+    assertEquals(retained.map(_.answer).distinct.size, 1)
+    assertEquals(states.map(_.canClaimThreefold), Vector(true,false))
+  }
+
   test("malformed, illegal, self-check, checkmate") {
     assert(History.replay(Vector("e2e5")).isLeft)
     assert(History.replay(Vector("e2e4","e2e3")).isLeft)
@@ -67,9 +81,13 @@ class ChessTest extends munit.FunSuite:
     val input = Source.fromFile("fixtures/reference.tsv")
     try
       val cases = input.getLines().filterNot(_.startsWith("#")).toVector
-      assert(cases.size >= 40)
+      assert(cases.size >= 50)
       for line <- cases do
         val Array(id, ms, fen, claim, legal) = line.split("\t", -1): @unchecked
+        Fixtures.all.find(_.id == id).foreach { fixture =>
+          assertEquals(fixture.moves, ms.split(" ").toVector, id)
+          assertEquals(fixture.expected, claim.toBoolean, id)
+        }
         val h = history(ms)
         assertEquals(h.position.fen,fen,id)
         assertEquals(h.canClaimThreefold,claim.toBoolean,id)
@@ -80,9 +98,13 @@ class ChessTest extends munit.FunSuite:
 
   test("history and checkpoint pass all pairs; snapshot cannot") {
     val rows = Benchmark.run(Fixtures.all,Strategy.all,Observer.silent)
-    assertEquals(rows.size,12)
-    assertEquals(Benchmark.pairedCorrect(rows.filter(_.strategy=="full-history")),(2,2))
-    assertEquals(Benchmark.pairedCorrect(rows.filter(_.strategy=="checkpoint-and-tail")),(2,2))
-    assertEquals(Benchmark.pairedCorrect(rows.filter(_.strategy=="snapshot-only")),(0,2))
+    assertEquals(rows.size,24)
+    assertEquals(Benchmark.pairedCorrect(rows.filter(_.strategy=="full-history")),(3,3))
+    assertEquals(Benchmark.pairedCorrect(rows.filter(_.strategy=="checkpoint-and-tail")),(3,3))
+    assertEquals(Benchmark.pairedCorrect(rows.filter(_.strategy=="snapshot-only")),(0,3))
+    val recent = rows.filter(_.strategy == "recent-six")
+    assertEquals(Benchmark.pairedCorrect(recent), (0,3))
+    assertEquals(recent.count(_.correct), 3)
+    assertEquals(Benchmark.pairedCorrect(recent.filter(_.pair == "same-recent-window")), (0,1))
     assert(rows.forall(r => r.retainedBytes > 0 && r.prepareNs >= 0 && r.queryNs >= 0))
   }
