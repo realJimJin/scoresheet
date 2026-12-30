@@ -20,10 +20,20 @@ class WindowSweepTest extends munit.FunSuite:
     for w <- windows do
       def rows(name: String) = results.filter(_.strategy == name)
       assertEquals(Benchmark.summarize(rows(s"checkpoint-$w")),Summary(128,128,0,0,0,0))
-      val evidence = Benchmark.summarize(rows(s"evidence-$w"))
-      assertEquals(evidence.falsePositive,0)
-      assertEquals(evidence.falseNegative,0)
-      assertEquals(evidence.errors,0)
+      val evidenceRows = rows(s"evidence-$w")
+      // Pin the coverage documented in README; a strategy that only abstains
+      // must not pass just because it never produces a wrong answer.
+      val expectedAnswered = Map(1 -> 0, 3 -> 3, 6 -> 12, 12 -> 36, 24 -> 84)(w)
+      val evidence = Benchmark.summarize(evidenceRows)
+      assertEquals(evidence,Summary(128,expectedAnswered,0,0,128-expectedAnswered,0),s"window $w")
+      assertEquals(evidence.answered,expectedAnswered,s"window $w")
+      // Only an explicit grant or withdrawal in the retained events establishes
+      // authority. A cache refresh or dismissal alone must not count as evidence.
+      val observed = evidenceRows.map(r => r.id -> r.answer).toMap
+      for f <- fixtures do
+        val visible = f.moves.takeRight(w).exists(e => e == "grant" || e == "withdraw")
+        val expected = Option.when(visible)(f.expected)
+        assertEquals(observed(f.id),Right(expected),s"window $w, case ${f.id}")
       // In stale paired histories, withdrawal is hidden when close + padding
       // occupies the entire window. Fresh variants are reported separately.
       val stale = rows(s"recent-$w").filter(_.pair.startsWith("sweep-stale-"))
@@ -34,8 +44,6 @@ class WindowSweepTest extends munit.FunSuite:
         assertEquals(repr.distinct.size,1)
     assertEquals(Benchmark.summarize(results.filter(_.strategy == "snapshot-only")),Summary(128,96,32,0,0,0))
     assertEquals(Benchmark.summarize(results.filter(_.strategy == "full-history")),Summary(128,128,0,0,0,0))
-    val covered = windows.map(w => Benchmark.summarize(results.filter(_.strategy == s"evidence-$w")).answered)
-    assertEquals(covered,covered.sorted)
   }
 
   test("window bounds") {
