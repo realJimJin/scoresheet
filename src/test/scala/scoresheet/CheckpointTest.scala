@@ -9,9 +9,9 @@ class CheckpointTest extends munit.FunSuite:
   test("round-trip every fixture at every prefix and replay suffix") {
     for f <- Fixtures.all; cut <- 0 to f.moves.size do
       val h = History.replay(f.moves.take(cut)).toOption.get
-      val encoded = Checkpoint.encode(h)
+      val encoded = Checkpoint.encode(h).toOption.get
       assertEquals(Checkpoint.decode(encoded), Right(h))
-      assertEquals(Checkpoint.decode(encoded).map(Checkpoint.encode), Right(encoded))
+      assertEquals(Checkpoint.decode(encoded).flatMap(Checkpoint.encode), Right(encoded))
       assertEquals(Checkpoint.answer(encoded, f.moves.drop(cut)), Right(f.expected), s"${f.id} at $cut")
   }
 
@@ -23,7 +23,7 @@ class CheckpointTest extends munit.FunSuite:
         val moves = ms.split(" ").toVector
         val cut = moves.size / 2
         val prefix = History.replay(moves.take(cut)).toOption.get
-        val restored = Checkpoint.decode(Checkpoint.encode(prefix))
+        val restored = Checkpoint.encode(prefix).flatMap(Checkpoint.decode)
         val end = moves.drop(cut).foldLeft(restored)((h,m) => h.flatMap(_.push(m)))
         assertEquals(end.map(_.position.fen),Right(fen),id)
         assertEquals(end.map(_.canClaimThreefold),Right(claim.toBoolean),id)
@@ -32,7 +32,7 @@ class CheckpointTest extends munit.FunSuite:
 
   test("file round trip uses bytes and suffix only") {
     val f = Fixtures.all.find(_.id == "recent-window-threefold").get
-    val encoded = Checkpoint.encode(History.replay(f.moves.dropRight(6)).toOption.get)
+    val encoded = Checkpoint.encode(History.replay(f.moves.dropRight(6)).toOption.get).toOption.get
     val file = Files.createTempFile("scoresheet-checkpoint-", ".txt")
     try
       Files.writeString(file,encoded,UTF_8)
@@ -49,15 +49,16 @@ class CheckpointTest extends munit.FunSuite:
     )
     for line <- lines do
       val h = History.replay(line.trim.split(" ").toVector).toOption.get
-      assertEquals(Checkpoint.decode(Checkpoint.encode(h)), Right(h))
+      assertEquals(Checkpoint.encode(h).flatMap(Checkpoint.decode), Right(h))
     val terminal = History.replay(lines.last.trim.split(" ").toVector).toOption.get
     assertEquals(terminal.counts(terminal.position.key),5)
-    assertEquals(Checkpoint.answer(Checkpoint.encode(terminal),Vector.empty),Right(false))
-    assert(Checkpoint.answer(Checkpoint.encode(terminal),Vector("g1f3")).isLeft)
+    val terminalEncoded = Checkpoint.encode(terminal).toOption.get
+    assertEquals(Checkpoint.answer(terminalEncoded,Vector.empty),Right(false))
+    assert(Checkpoint.answer(terminalEncoded,Vector("g1f3")).isLeft)
   }
 
   test("malformed, inconsistent, oversized and unsupported data fail closed") {
-    val valid = Checkpoint.encode(History.initial)
+    val valid = Checkpoint.encode(History.initial).toOption.get
     val rows = valid.split("\n").toVector
     val bad = Vector(
       "", valid.replace("v1","v2"), valid + "\n" + rows.last,
@@ -73,4 +74,30 @@ class CheckpointTest extends munit.FunSuite:
     )
     for raw <- bad do assert(Checkpoint.decode(raw).isLeft, raw.take(100))
     assert(Checkpoint.answer(valid,Vector("e2e5")).isLeft)
+  }
+
+  test("bounded checkpoint encoding agrees with decoding at the row limit") {
+    // Deliberately synthetic position identities test the structural resource boundary.
+    val squares = (0 until 64).filterNot(i => i == 4 || i == 60).toVector
+    def positionAt(i: Int): Position =
+      val a = squares(i % 62)
+      val rem = squares.filterNot(_ == a)
+      val b = rem((i / 62) % 61)
+      val c = rem.filterNot(_ == b)((i / (62 * 61)) % 60)
+      val board = Vector.fill(64)('.').updated(4,'K').updated(60,'k')
+        .updated(a,'N').updated(b,'n').updated(c,'R')
+      Position(board,false,"",None,0,5000)
+    val ps = Vector.tabulate(10001)(positionAt)
+    val counts = ps.take(10000).map(p => p.key -> 1).toMap
+    assertEquals(counts.size,10000)
+    val atLimit = History(ps.head,counts)
+    val encoded = Checkpoint.encode(atLimit).toOption.get
+    assertEquals(Checkpoint.decode(encoded),Right(atLimit))
+    val tooMany = atLimit.copy(counts = counts.updated(ps.last.key,1))
+    assertEquals(Checkpoint.encode(tooMany),Left("Checkpoint has too many repetition keys"))
+    assert(Checkpoint.decode(encoded + "\n" + ps.last.key + "\t1").isLeft)
+    val tooLarge = History.initial.copy(counts = Map(("é" * (1024 * 1024 / 2 + 1)) -> 1))
+    assertEquals(Checkpoint.encode(tooLarge),Left("Checkpoint too large"))
+    val tooLate = History.initial.copy(position = History.initial.position.copy(fullmove = 10001))
+    assertEquals(Checkpoint.encode(tooLate),Left("Checkpoint fullmove exceeds limit"))
   }

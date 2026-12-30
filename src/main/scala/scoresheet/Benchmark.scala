@@ -35,9 +35,8 @@ object Strategy:
     val name = "checkpoint-and-tail"
     def prepare(moves: Vector[String]): Either[String, Memory] =
       val cut = moves.size / 2
-      History.replay(moves.take(cut)).map { saved =>
+      History.replay(moves.take(cut)).flatMap(Checkpoint.encode).map { encoded =>
         val tail = moves.drop(cut)
-        val encoded = Checkpoint.encode(saved)
         new Memory:
           val representation = encoded + "\n\n" + tail.mkString(" ")
           def answer = Checkpoint.answer(encoded, tail).map(Some(_))

@@ -10,9 +10,19 @@ object Checkpoint:
   private val version = "scoresheet-checkpoint-v1"
   private val maxBytes = 1024 * 1024
 
-  def encode(history: History): String =
-    version + "\n" + history.position.fen + "\n" +
-      history.counts.toVector.sortBy(_._1).map((k,n) => s"$k\t$n").mkString("\n")
+  private val maxRows = 10000
+  private val maxFullmove = 10000
+
+  private def checkSize(raw: String): Either[String, String] =
+    if raw.length > maxBytes || raw.getBytes(UTF_8).length > maxBytes then Left("Checkpoint too large")
+    else Right(raw)
+
+  def encode(history: History): Either[String, String] =
+    if history.counts.size > maxRows then Left("Checkpoint has too many repetition keys")
+    else if history.position.fullmove > maxFullmove then Left("Checkpoint fullmove exceeds limit")
+    else
+      checkSize(version + "\n" + history.position.fen + "\n" +
+        history.counts.toVector.sortBy(_._1).map((k,n) => s"$k\t$n").mkString("\n"))
 
   private def position(fen: String): Either[String, Position] =
     val fields = fen.split(" ", -1)
@@ -33,7 +43,7 @@ object Checkpoint:
         board.count(_ == 'K') == 1 && board.count(_ == 'k') == 1 &&
         (board.take(8) ++ board.takeRight(8)).forall(c => c != 'P' && c != 'p')
       if !validBoard || !Set("w","b").contains(turn) ||
-          !h.exists(n => n >= 0 && n <= 150) || !f.exists(n => n >= 1 && n <= 10000) ||
+          !h.exists(n => n >= 0 && n <= 150) || !f.exists(n => n >= 1 && n <= maxFullmove) ||
           castling != "KQkq".filter(castling.contains(_)) || (ep != "-" && epIndex.isEmpty) then
         Left("Invalid checkpoint position")
       else
@@ -55,7 +65,7 @@ object Checkpoint:
     if raw.length > maxBytes || raw.getBytes(UTF_8).length > maxBytes then Left("Checkpoint too large")
     else
       val lines = raw.split("\n", -1).toVector
-      if lines.size < 3 || lines.head != version || lines.size > 10002 then Left("Unsupported or malformed checkpoint")
+      if lines.size < 3 || lines.head != version || lines.size > maxRows + 2 then Left("Unsupported or malformed checkpoint")
       else position(lines(1)).flatMap { p =>
         val parsed = lines.drop(2).foldLeft[Either[String, Map[String,Int]]](Right(Map.empty)) { (acc,line) =>
           acc.flatMap { counts =>

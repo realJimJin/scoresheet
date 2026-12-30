@@ -65,6 +65,15 @@ class ApprovalWorkflowTest extends munit.FunSuite:
     assertEquals(ambiguous.coverage,Some(0.0))
   }
 
+  test("visible authority cases are scored explicitly for every strategy") {
+    val rows = Benchmark.run(fixtures.drop(2),strategies,Observer.silent)
+    for strategy <- strategies do
+      val answers = rows.filter(_.strategy == strategy.name).map(_.answer)
+      val expected: Vector[Either[String,Option[Boolean]]] = if strategy == snapshot then Vector(Right(Some(true)),Right(Some(true)))
+        else Vector(Right(Some(false)),Right(Some(true)))
+      assertEquals(answers,expected)
+  }
+
   test("score answers, abstentions and failures separately") {
     def row(expected: Boolean, response: Either[String,Option[Boolean]]) =
       Result("test","case","pair",expected,response,0,0,0)

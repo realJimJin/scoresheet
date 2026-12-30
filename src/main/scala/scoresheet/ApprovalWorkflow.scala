@@ -87,6 +87,7 @@ object ApprovalWorkflow:
 
   /** This deliberately lossy reader treats cached approval as the boundary belief.
     * It can see explicit recent changes, but cannot see the discarded earlier decision.
+    * A refresh-cache event does not expose its value or recover discarded authority.
     */
   val recentSix: Strategy = recentWindow(6, "recent-six")
   def recentWindow(window: Int, label: String): Strategy =
