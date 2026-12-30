@@ -28,17 +28,42 @@ class TelemetryTest extends munit.FunSuite:
       assertEquals(evaluations.size,allResults.size)
       assertEquals(children.map(_.getName).toSet, Set("scoresheet.prepare","scoresheet.query","scoresheet.verify"))
       assert(children.forall(s => evaluations.exists(_.getSpanId == s.getParentSpanId)))
-      assert(evaluations.forall(_.getAttributes.get(AttributeKey.booleanKey("scoresheet.correct")) != null))
-      assert(evaluations.exists(s => !s.getAttributes.get(AttributeKey.booleanKey("scoresheet.correct"))))
-      val outcomes = evaluations.map(_.getAttributes.get(AttributeKey.stringKey("scoresheet.outcome"))).toSet
-      assert(outcomes.contains("abstained"))
-      assert(outcomes.contains("false-positive"))
-      assert(outcomes.contains("correct"))
+      val expectedByCase = allResults.map(r => (r.strategy,r.id,r.pair) -> r).toMap
+      assertEquals(expectedByCase.size,allResults.size)
+      val exportedCases = evaluations.map { span =>
+        val attrs = span.getAttributes
+        val key = (
+          attrs.get(AttributeKey.stringKey("scoresheet.strategy")),
+          attrs.get(AttributeKey.stringKey("scoresheet.fixture")),
+          attrs.get(AttributeKey.stringKey("scoresheet.pair"))
+        )
+        val result = expectedByCase.getOrElse(key,fail(s"Unexpected evaluation span: $key"))
+        assertEquals(attrs.get(AttributeKey.stringKey("scoresheet.outcome")),result.outcome,s"case $key")
+        assertEquals(attrs.get(AttributeKey.booleanKey("scoresheet.correct")),java.lang.Boolean.valueOf(result.correct),s"case $key")
+        key
+      }
+      assertEquals(exportedCases.toSet,expectedByCase.keySet)
+      assertEquals(exportedCases.distinct.size,evaluations.size)
+      assertEquals(allResults.map(_.outcome).toSet,Set("correct","false-positive","false-negative","abstained"))
       assert(exported.forall(s => !s.getAttributes.toString.contains("g1f3") && !s.getAttributes.toString.contains("request-removal")))
-      val names = reader.collectAllMetrics().asScala.map(_.getName).toSet
+      val collected = reader.collectAllMetrics().asScala.toVector
+      val names = collected.map(_.getName).toSet
       assert(names.contains("scoresheet.query.duration"))
       assert(names.contains("scoresheet.retained.size"))
       assert(names.contains("scoresheet.result.count"))
+      val expectedCounts = allResults.groupMapReduce(r => (r.strategy,r.outcome,java.lang.Boolean.valueOf(r.correct)))(_ => 1L)(_ + _)
+      val points = collected.find(_.getName == "scoresheet.result.count").get.getLongSumData.getPoints.asScala.toVector
+      val actualCounts = points.map { point =>
+        val attrs = point.getAttributes
+        val key = (
+          attrs.get(AttributeKey.stringKey("scoresheet.strategy")),
+          attrs.get(AttributeKey.stringKey("scoresheet.outcome")),
+          attrs.get(AttributeKey.booleanKey("scoresheet.correct"))
+        )
+        key -> point.getValue
+      }.toMap
+      assertEquals(actualCounts.size,points.size)
+      assertEquals(actualCounts,expectedCounts)
     finally sdk.close()
   }
   test("OTLP is opt-in and requires an explicit collector") {
