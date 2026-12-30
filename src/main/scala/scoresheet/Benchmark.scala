@@ -6,7 +6,7 @@ import java.nio.charset.StandardCharsets.UTF_8
 /** A retained representation is prepared from a legal event sequence, then queried. */
 trait Memory:
   def representation: String
-  def answer: Either[String, Boolean]
+  def answer: Either[String, Option[Boolean]]
   final def bytes: Int = representation.getBytes(UTF_8).length
 
 trait Strategy:
@@ -18,7 +18,7 @@ object Strategy:
     val name = "full-history"
     def prepare(moves: Vector[String]): Either[String, Memory] = Right(new Memory:
       val representation = moves.mkString(" ")
-      def answer = History.replay(moves).map(_.canClaimThreefold)
+      def answer = History.replay(moves).map(h => Some(h.canClaimThreefold))
     )
 
   val snapshot: Strategy = new Strategy:
@@ -28,20 +28,18 @@ object Strategy:
         val p = h.position
         new Memory:
           val representation = p.fen
-          def answer = Right(History(p, Map(p.key -> 1)).canClaimThreefold)
+          def answer = Right(Some(History(p, Map(p.key -> 1)).canClaimThreefold))
       }
 
   val checkpoint: Strategy = new Strategy:
     val name = "checkpoint-and-tail"
     def prepare(moves: Vector[String]): Either[String, Memory] =
       val cut = moves.size / 2
-      History.replay(moves.take(cut)).map { saved =>
+      History.replay(moves.take(cut)).flatMap(Checkpoint.encode).map { encoded =>
         val tail = moves.drop(cut)
         new Memory:
-          val representation = saved.position.fen + "\n" +
-            saved.counts.toVector.sortBy(_._1).map((key, n) => s"$key\t$n").mkString("\n") +
-            "\n\n" + tail.mkString(" ")
-          def answer = tail.foldLeft[Either[String, History]](Right(saved))((h, m) => h.flatMap(_.push(m))).map(_.canClaimThreefold)
+          val representation = encoded + "\n\n" + tail.mkString(" ")
+          def answer = Checkpoint.answer(encoded, tail).map(Some(_))
       }
 
   /** Keep only a boundary position and the last six plies; discard earlier counts. */
@@ -56,16 +54,31 @@ object Strategy:
           val representation = boundary.fen + "\n" + tail.mkString(" ")
           def answer =
             val start = History(boundary, Map(boundary.key -> 1))
-            tail.foldLeft[Either[String, History]](Right(start))((h,m) => h.flatMap(_.push(m))).map(_.canClaimThreefold)
+            tail.foldLeft[Either[String, History]](Right(start))((h,m) => h.flatMap(_.push(m))).map(h => Some(h.canClaimThreefold))
       }
 
   val all: Vector[Strategy] = Vector(fullHistory, snapshot, recentSix, checkpoint)
 
 final case class Result(strategy: String, id: String, pair: String, expected: Boolean,
-    answer: Either[String, Boolean], retainedBytes: Int, prepareNs: Long, queryNs: Long):
-  def correct: Boolean = answer == Right(expected)
+    answer: Either[String, Option[Boolean]], retainedBytes: Int, prepareNs: Long, queryNs: Long):
+  def correct: Boolean = answer == Right(Some(expected))
+  def outcome: String = answer match
+    case Left(_) => "error"
+    case Right(None) => "abstained"
+    case Right(Some(value)) if value == expected => "correct"
+    case Right(Some(true)) => "false-positive"
+    case Right(Some(false)) => "false-negative"
+
+final case class Summary(total: Int, correct: Int, falsePositive: Int, falseNegative: Int, abstained: Int, errors: Int):
+  def answered: Int = correct + falsePositive + falseNegative
+  def coverage: Option[Double] = Option.when(total > 0)(answered.toDouble / total)
+  def answeredAccuracy: Option[Double] = Option.when(answered > 0)(correct.toDouble / answered)
 
 object Benchmark:
+  def summarize(results: Vector[Result]): Summary =
+    val counts = results.groupMapReduce(_.outcome)(_ => 1)(_ + _).withDefaultValue(0)
+    Summary(results.size, counts("correct"), counts("false-positive"), counts("false-negative"), counts("abstained"), counts("error"))
+
   def run(fixtures: Vector[Fixture], strategies: Vector[Strategy], observer: Observer): Vector[Result] =
     for strategy <- strategies; f <- fixtures yield
       observer.measure(strategy.name, f) {

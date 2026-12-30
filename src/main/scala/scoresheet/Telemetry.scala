@@ -13,7 +13,7 @@ import io.opentelemetry.exporter.otlp.http.trace.OtlpHttpSpanExporter
 import io.opentelemetry.exporter.otlp.http.metrics.OtlpHttpMetricExporter
 import java.time.Duration
 
-/** Observe measurements, never persist or export raw chess histories. */
+/** Observe measurements, never persist or export raw event histories. */
 final class Telemetry(otel: OpenTelemetry) extends Observer:
   private val tracer = otel.getTracer("scoresheet", "0.1.0")
   private val meter = otel.getMeter("scoresheet")
@@ -43,8 +43,9 @@ final class Telemetry(otel: OpenTelemetry) extends Observer:
     try
       val result = run
       val labels = Attributes.of(AttributeKey.stringKey("scoresheet.strategy"), strategy)
-      val outcomes = labels.toBuilder.put("scoresheet.correct", result.correct).build()
+      val outcomes = labels.toBuilder.put("scoresheet.correct", result.correct).put("scoresheet.outcome", result.outcome).build()
       span.setAttribute("scoresheet.correct", result.correct)
+      span.setAttribute("scoresheet.outcome", result.outcome)
       span.setAttribute("scoresheet.retained.bytes", result.retainedBytes.toLong)
       span.setAttribute("scoresheet.prepare.ns", result.prepareNs)
       span.setAttribute("scoresheet.query.ns", result.queryNs)
