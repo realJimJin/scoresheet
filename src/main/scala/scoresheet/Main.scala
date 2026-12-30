@@ -20,7 +20,7 @@ object Main:
               s"""{"strategy":"${r.strategy}","fixture":"${r.id}","pair":"${r.pair}","expected":${r.expected},"answer":$a,"correct":${r.correct},"retainedBytes":${r.retainedBytes},"prepareNs":${r.prepareNs},"queryNs":${r.queryNs}}"""
             }.mkString("[", ",\n", "]"))
           else
-            println("scoresheet v0.1 — four deterministic memory tasks, two paired challenges")
+            println(s"scoresheet v0.1 — ${Fixtures.all.size} deterministic memory tasks, ${Fixtures.all.map(_.pair).distinct.size} paired challenges")
             for s <- Strategy.all do
               val rows = results.filter(_.strategy == s.name)
               val (passed, total) = Benchmark.pairedCorrect(rows)
